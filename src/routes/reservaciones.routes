@@ -1,0 +1,386 @@
+const express = require('express');
+const router = express.Router();
+const { pool } = require('../config/database');
+
+const estadosValidos = ['pendiente', 'confirmada', 'cancelada'];
+
+function validarReservacion(datos) {
+    const {
+        codigo_reservacion,
+        id_pasajero,
+        id_vuelo,
+        estado,
+        total
+    } = datos;
+
+    if (
+        typeof codigo_reservacion !== 'string' ||
+        !codigo_reservacion.trim()
+    ) {
+        return 'El codigo de reservacion es obligatorio';
+    }
+
+    if (codigo_reservacion.trim().length > 20) {
+        return 'El codigo no puede superar 20 caracteres';
+    }
+
+    if (!Number.isInteger(Number(id_pasajero)) || Number(id_pasajero) <= 0) {
+        return 'El ID del pasajero debe ser un entero positivo';
+    }
+
+    if (!Number.isInteger(Number(id_vuelo)) || Number(id_vuelo) <= 0) {
+        return 'El ID del vuelo debe ser un entero positivo';
+    }
+
+    if (
+        total === undefined ||
+        total === null ||
+        total === '' ||
+        !Number.isFinite(Number(total)) ||
+        Number(total) < 0 ||
+        !/^\d+(\.\d{1,2})?$/.test(String(total))
+    ) {
+        return 'El total debe ser un numero positivo con maximo dos decimales';
+    }
+
+    if (estado !== undefined && !estadosValidos.includes(estado)) {
+        return 'Estado no valido. Use pendiente, confirmada o cancelada';
+    }
+
+    return null;
+}
+
+// GET: consultar todas las reservaciones
+router.get('/', async (req, res) => {
+    try {
+        const reservaciones = await pool.query(`
+            SELECT
+                r.id_reservacion,
+                r.codigo_reservacion,
+                r.id_pasajero,
+                CONCAT(p.nombres, ' ', p.apellidos) AS pasajero,
+                r.id_vuelo,
+                v.codigo_vuelo,
+                r.fecha_reservacion,
+                r.estado,
+                r.total
+            FROM reservaciones r
+            INNER JOIN pasajeros p
+                ON r.id_pasajero = p.id_pasajero
+            INNER JOIN vuelos v
+                ON r.id_vuelo = v.id_vuelo
+            ORDER BY r.id_reservacion DESC
+        `);
+
+        res.status(200).json({
+            total: reservaciones.length,
+            datos: reservaciones
+        });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar las reservaciones'
+        });
+    }
+});
+
+// GET: consultar una reservacion por ID
+router.get('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const reservaciones = await pool.query(`
+            SELECT
+                r.id_reservacion,
+                r.codigo_reservacion,
+                r.id_pasajero,
+                CONCAT(p.nombres, ' ', p.apellidos) AS pasajero,
+                r.id_vuelo,
+                v.codigo_vuelo,
+                r.fecha_reservacion,
+                r.estado,
+                r.total
+            FROM reservaciones r
+            INNER JOIN pasajeros p
+                ON r.id_pasajero = p.id_pasajero
+            INNER JOIN vuelos v
+                ON r.id_vuelo = v.id_vuelo
+            WHERE r.id_reservacion = ?
+        `, [id]);
+
+        if (reservaciones.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Reservacion no encontrada'
+            });
+        }
+
+        res.status(200).json(reservaciones[0]);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar la reservacion'
+        });
+    }
+});
+
+// POST: registrar una reservacion
+router.post('/', async (req, res) => {
+    try {
+        const errorValidacion = validarReservacion(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            codigo_reservacion,
+            id_pasajero,
+            id_vuelo,
+            estado,
+            total
+        } = req.body;
+
+        const pasajero = await pool.query(
+            'SELECT id_pasajero FROM pasajeros WHERE id_pasajero = ?',
+            [id_pasajero]
+        );
+
+        if (pasajero.length === 0) {
+            return res.status(404).json({
+                mensaje: 'El pasajero indicado no existe'
+            });
+        }
+
+        const vuelo = await pool.query(
+            'SELECT id_vuelo FROM vuelos WHERE id_vuelo = ?',
+            [id_vuelo]
+        );
+
+        if (vuelo.length === 0) {
+            return res.status(404).json({
+                mensaje: 'El vuelo indicado no existe'
+            });
+        }
+
+        const resultado = await pool.query(`
+            INSERT INTO reservaciones
+                (codigo_reservacion, id_pasajero, id_vuelo, estado, total)
+            VALUES (?, ?, ?, ?, ?)
+        `, [
+            codigo_reservacion.trim(),
+            Number(id_pasajero),
+            Number(id_vuelo),
+            estado || 'pendiente',
+            Number(total).toFixed(2)
+        ]);
+
+        res.status(201).json({
+            mensaje: 'Reservacion registrada correctamente',
+            id_reservacion: Number(resultado.insertId),
+            codigo_reservacion: codigo_reservacion.trim()
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El codigo de reservacion ya existe'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al registrar la reservacion'
+        });
+    }
+});
+
+// PUT: actualizar una reservacion
+router.put('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const errorValidacion = validarReservacion(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            codigo_reservacion,
+            id_pasajero,
+            id_vuelo,
+            estado,
+            total
+        } = req.body;
+
+        const existente = await pool.query(
+            'SELECT id_reservacion FROM reservaciones WHERE id_reservacion = ?',
+            [id]
+        );
+
+        if (existente.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Reservacion no encontrada'
+            });
+        }
+
+        const pasajero = await pool.query(
+            'SELECT id_pasajero FROM pasajeros WHERE id_pasajero = ?',
+            [id_pasajero]
+        );
+
+        if (pasajero.length === 0) {
+            return res.status(404).json({
+                mensaje: 'El pasajero indicado no existe'
+            });
+        }
+
+        const vuelo = await pool.query(
+            'SELECT id_vuelo FROM vuelos WHERE id_vuelo = ?',
+            [id_vuelo]
+        );
+
+        if (vuelo.length === 0) {
+            return res.status(404).json({
+                mensaje: 'El vuelo indicado no existe'
+            });
+        }
+
+        await pool.query(`
+            UPDATE reservaciones
+            SET codigo_reservacion = ?,
+                id_pasajero = ?,
+                id_vuelo = ?,
+                estado = ?,
+                total = ?
+            WHERE id_reservacion = ?
+        `, [
+            codigo_reservacion.trim(),
+            Number(id_pasajero),
+            Number(id_vuelo),
+            estado || 'pendiente',
+            Number(total).toFixed(2),
+            id
+        ]);
+
+        res.status(200).json({
+            mensaje: 'Reservacion actualizada correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El codigo de reservacion ya esta registrado'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al actualizar la reservacion'
+        });
+    }
+});
+
+// PATCH: cambiar estado
+router.patch('/:id/estado', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { estado } = req.body;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        if (!estadosValidos.includes(estado)) {
+            return res.status(400).json({
+                mensaje: 'Estado no valido'
+            });
+        }
+
+        const resultado = await pool.query(`
+            UPDATE reservaciones
+            SET estado = ?
+            WHERE id_reservacion = ?
+        `, [estado, id]);
+
+        if (Number(resultado.affectedRows) === 0) {
+            return res.status(404).json({
+                mensaje: 'Reservacion no encontrada'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: 'Estado de la reservacion actualizado',
+            estado
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al actualizar el estado'
+        });
+    }
+});
+
+// DELETE: eliminar reservacion
+router.delete('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const resultado = await pool.query(
+            'DELETE FROM reservaciones WHERE id_reservacion = ?',
+            [id]
+        );
+
+        if (Number(resultado.affectedRows) === 0) {
+            return res.status(404).json({
+                mensaje: 'Reservacion no encontrada'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: 'Reservacion eliminada correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+            return res.status(409).json({
+                mensaje: 'No se puede eliminar: existen boletos asociados a esta reservacion'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al eliminar la reservacion'
+        });
+    }
+});
+
+module.exports = router;

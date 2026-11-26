@@ -1,0 +1,456 @@
+const express = require('express');
+const router = express.Router();
+const { pool } = require('../config/database');
+
+const estadosValidos = [
+    'programado',
+    'abordando',
+    'en_vuelo',
+    'aterrizado',
+    'cancelado'
+];
+
+// Validar formato de fecha: YYYY-MM-DD HH:mm:ss
+
+function fechaValida(fecha) {
+    if (typeof fecha !== 'string') return false;
+
+    const formato = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+    const partes = fecha.match(formato);
+
+    if (!partes) return false;
+
+    const anio = Number(partes[1]);
+    const mes = Number(partes[2]);
+    const dia = Number(partes[3]);
+    const hora = Number(partes[4]);
+    const minuto = Number(partes[5]);
+    const segundo = Number(partes[6]);
+
+    if (anio < 1000 || mes < 1 || mes > 12) return false;
+
+    if (hora > 23 || minuto > 59 || segundo > 59) return false;
+
+    const diasMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+
+    return dia >= 1 && dia <= diasMes;
+}
+
+
+// Validar datos obligatorios y consistencia del vuelo
+function validarVuelo(datos) {
+    const {
+        id_avion,
+        aeropuerto_origen,
+        aeropuerto_destino,
+        salida_programada,
+        llegada_programada
+    } = datos;
+
+    if (
+        !id_avion ||
+        !aeropuerto_origen ||
+        !aeropuerto_destino ||
+        !salida_programada ||
+        !llegada_programada
+    ) {
+        return 'Todos los campos obligatorios deben proporcionarse';
+    }
+
+    if (
+        !Number.isInteger(Number(id_avion)) ||
+        !Number.isInteger(Number(aeropuerto_origen)) ||
+        !Number.isInteger(Number(aeropuerto_destino)) ||
+        Number(id_avion) <= 0 ||
+        Number(aeropuerto_origen) <= 0 ||
+        Number(aeropuerto_destino) <= 0
+    ) {
+        return 'Los identificadores deben ser enteros positivos';
+    }
+
+    if (Number(aeropuerto_origen) === Number(aeropuerto_destino)) {
+        return 'El aeropuerto de origen debe ser diferente al de destino';
+    }
+
+    if (!fechaValida(salida_programada) || !fechaValida(llegada_programada)) {
+        return 'Las fechas deben usar el formato YYYY-MM-DD HH:mm:ss';
+    }
+
+    if (llegada_programada <= salida_programada) {
+        return 'La llegada debe ser posterior a la salida';
+    }
+
+    return null;
+}
+
+// Consultar todos los vuelos
+router.get('/', async (req, res) => {
+    try {
+        const vuelos = await pool.query(`
+            SELECT
+                v.*,
+                a.matricula,
+                a.fabricante,
+                a.modelo,
+                ao.codigo_iata AS codigo_origen,
+                ao.nombre AS nombre_origen,
+                ao.ciudad AS ciudad_origen,
+                ad.codigo_iata AS codigo_destino,
+                ad.nombre AS nombre_destino,
+                ad.ciudad AS ciudad_destino
+            FROM vuelos v
+            INNER JOIN aviones a ON v.id_avion = a.id_avion
+            INNER JOIN aeropuertos ao
+                ON v.aeropuerto_origen = ao.id_aeropuerto
+            INNER JOIN aeropuertos ad
+                ON v.aeropuerto_destino = ad.id_aeropuerto
+            ORDER BY v.salida_programada
+        `);
+
+        res.status(200).json({
+            total: vuelos.length,
+            datos: vuelos
+        });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar los vuelos'
+        });
+    }
+});
+
+// Consultar un vuelo por ID
+router.get('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const vuelos = await pool.query(`
+            SELECT
+                v.*,
+                a.matricula,
+                a.fabricante,
+                a.modelo,
+                ao.codigo_iata AS codigo_origen,
+                ao.nombre AS nombre_origen,
+                ad.codigo_iata AS codigo_destino,
+                ad.nombre AS nombre_destino
+            FROM vuelos v
+            INNER JOIN aviones a ON v.id_avion = a.id_avion
+            INNER JOIN aeropuertos ao
+                ON v.aeropuerto_origen = ao.id_aeropuerto
+            INNER JOIN aeropuertos ad
+                ON v.aeropuerto_destino = ad.id_aeropuerto
+            WHERE v.id_vuelo = ?
+        `, [id]);
+
+        if (vuelos.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Vuelo no encontrado'
+            });
+        }
+
+        res.status(200).json(vuelos[0]);
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar el vuelo'
+        });
+    }
+});
+
+// Registrar un vuelo
+router.post('/', async (req, res) => {
+    try {
+        const errorValidacion = validarVuelo(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            codigo_vuelo,
+            id_avion,
+            aeropuerto_origen,
+            aeropuerto_destino,
+            salida_programada,
+            llegada_programada
+        } = req.body;
+
+        if (!codigo_vuelo || typeof codigo_vuelo !== 'string') {
+            return res.status(400).json({
+                mensaje: 'El codigo del vuelo es obligatorio'
+            });
+        }
+
+        const avion = await pool.query(
+            `SELECT id_avion FROM aviones
+             WHERE id_avion = ? AND estado = 'activo'`,
+            [id_avion]
+        );
+
+        if (avion.length === 0) {
+            return res.status(400).json({
+                mensaje: 'El avion no existe o no esta activo'
+            });
+        }
+
+        const aeropuertos = await pool.query(
+            `SELECT id_aeropuerto FROM aeropuertos
+             WHERE id_aeropuerto IN (?, ?)`,
+            [aeropuerto_origen, aeropuerto_destino]
+        );
+
+        if (aeropuertos.length !== 2) {
+            return res.status(400).json({
+                mensaje: 'El aeropuerto de origen o destino no existe'
+            });
+        }
+
+        const resultado = await pool.query(`
+            INSERT INTO vuelos (
+                codigo_vuelo,
+                id_avion,
+                aeropuerto_origen,
+                aeropuerto_destino,
+                salida_programada,
+                llegada_programada,
+                estado
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'programado')
+        `, [
+            codigo_vuelo,
+            id_avion,
+            aeropuerto_origen,
+            aeropuerto_destino,
+            salida_programada,
+            llegada_programada
+        ]);
+
+        res.status(201).json({
+            mensaje: 'Vuelo registrado correctamente',
+            id_vuelo: Number(resultado.insertId)
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El codigo del vuelo ya esta registrado'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al registrar el vuelo'
+        });
+    }
+});
+
+// Actualizar un vuelo
+router.put('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const errorValidacion = validarVuelo(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            codigo_vuelo,
+            id_avion,
+            aeropuerto_origen,
+            aeropuerto_destino,
+            salida_programada,
+            llegada_programada
+        } = req.body;
+
+        if (!codigo_vuelo || typeof codigo_vuelo !== 'string') {
+            return res.status(400).json({
+                mensaje: 'El codigo del vuelo es obligatorio'
+            });
+        }
+
+        const existente = await pool.query(
+            'SELECT id_vuelo FROM vuelos WHERE id_vuelo = ?',
+            [id]
+        );
+
+        if (existente.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Vuelo no encontrado'
+            });
+        }
+
+        const avion = await pool.query(
+            `SELECT id_avion FROM aviones
+             WHERE id_avion = ? AND estado = 'activo'`,
+            [id_avion]
+        );
+
+        if (avion.length === 0) {
+            return res.status(400).json({
+                mensaje: 'El avion no existe o no esta activo'
+            });
+        }
+
+        const aeropuertos = await pool.query(
+            `SELECT id_aeropuerto FROM aeropuertos
+             WHERE id_aeropuerto IN (?, ?)`,
+            [aeropuerto_origen, aeropuerto_destino]
+        );
+
+        if (aeropuertos.length !== 2) {
+            return res.status(400).json({
+                mensaje: 'El aeropuerto de origen o destino no existe'
+            });
+        }
+
+        await pool.query(`
+            UPDATE vuelos SET
+                codigo_vuelo = ?,
+                id_avion = ?,
+                aeropuerto_origen = ?,
+                aeropuerto_destino = ?,
+                salida_programada = ?,
+                llegada_programada = ?
+            WHERE id_vuelo = ?
+        `, [
+            codigo_vuelo,
+            id_avion,
+            aeropuerto_origen,
+            aeropuerto_destino,
+            salida_programada,
+            llegada_programada,
+            id
+        ]);
+
+        res.status(200).json({
+            mensaje: 'Vuelo actualizado correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El codigo del vuelo ya esta registrado'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al actualizar el vuelo'
+        });
+    }
+});
+
+// Cambiar el estado de un vuelo
+router.patch('/:id/estado', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { estado } = req.body;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        if (!estadosValidos.includes(estado)) {
+            return res.status(400).json({
+                mensaje: 'Estado no valido',
+                estados_permitidos: estadosValidos
+            });
+        }
+
+        const resultado = await pool.query(
+            'UPDATE vuelos SET estado = ? WHERE id_vuelo = ?',
+            [estado, id]
+        );
+
+        if (Number(resultado.affectedRows) === 0) {
+            const existe = await pool.query(
+                'SELECT id_vuelo FROM vuelos WHERE id_vuelo = ?',
+                [id]
+            );
+
+            if (existe.length === 0) {
+                return res.status(404).json({
+                    mensaje: 'Vuelo no encontrado'
+                });
+            }
+        }
+
+        res.status(200).json({
+            mensaje: 'Estado del vuelo actualizado correctamente',
+            estado
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al actualizar el estado del vuelo'
+        });
+    }
+});
+
+// Eliminar un vuelo
+router.delete('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const resultado = await pool.query(
+            'DELETE FROM vuelos WHERE id_vuelo = ?',
+            [id]
+        );
+
+        if (Number(resultado.affectedRows) === 0) {
+            return res.status(404).json({
+                mensaje: 'Vuelo no encontrado'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: 'Vuelo eliminado correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+            return res.status(409).json({
+                mensaje: 'No se puede eliminar: el vuelo tiene reservaciones, boletos u otros registros asociados'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al eliminar el vuelo'
+        });
+    }
+});
+
+module.exports = router;

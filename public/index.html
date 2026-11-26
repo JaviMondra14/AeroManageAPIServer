@@ -1,0 +1,422 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AeroManage | Sistema de Gestión Aeroportuaria</title>
+    <link rel="icon" type="image/png" href="assets/logo-aeromanage-azul.png">
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+    <div class="app-container">
+
+        <!-- BARRA LATERAL -->
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-icon">
+                    <img src="assets/logo-aeromanage-blanco.png" alt="" class="brand-logo">
+                </div>
+                <div>
+                    <h2>AeroManage</h2>
+                    <span>Airline Management System</span>
+                </div>
+            </div>
+
+            <div class="menu-label">MENÚ PRINCIPAL</div>
+
+            <nav class="navigation">
+                <a href="#dashboard" class="nav-link active">
+                    <span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>
+                    Dashboard
+                </a>
+                <a href="#vuelos" class="nav-link">
+                    <span class="nav-icon" data-icon="plane" aria-hidden="true"></span>
+                    Vuelos
+                </a>
+                <a href="#pasajeros" class="nav-link">
+                    <span class="nav-icon" data-icon="users" aria-hidden="true"></span>
+                    Pasajeros
+                </a>
+                <a href="#reservaciones" class="nav-link">
+                    <span class="nav-icon" data-icon="calendar" aria-hidden="true"></span>
+                    Reservaciones
+                </a>
+                <a href="#equipajes" class="nav-link">
+                    <span class="nav-icon" data-icon="luggage" aria-hidden="true"></span>
+                    Equipajes
+                </a>
+                <a href="#abordajes" class="nav-link">
+                    <span class="nav-icon" data-icon="boarding" aria-hidden="true"></span>
+                    Abordajes
+                </a>
+            </nav>
+
+            <div class="menu-label external-label">INTEGRACIONES</div>
+
+            <nav class="navigation">
+                <a href="#aviacion" class="nav-link">
+                    <span class="nav-icon" data-icon="radar" aria-hidden="true"></span>
+                    Aviación en tiempo real
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="connection-indicator"></div>
+                <div>
+                    <strong>API AeroManage</strong>
+                    <span id="api-status">Verificando conexión...</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- CONTENIDO PRINCIPAL -->
+        <main class="main-content">
+
+            <header class="topbar">
+                <div>
+                    <span class="breadcrumb">Sistema / Dashboard</span>
+                    <h1>Panel de control</h1>
+                </div>
+
+                <div class="topbar-right">
+                    <div class="date-display" id="current-date"></div>
+                    <div class="user-profile">
+                        <div class="user-avatar">AD</div>
+                        <div>
+                            <strong>Administrador</strong>
+                            <span>Panel administrativo</span>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <section id="dashboard" class="dashboard-section">
+
+                <div class="welcome-section">
+                    <div>
+                        <h2>Bienvenido a AeroManage</h2>
+                        <p>Resumen general de las operaciones de la aerolínea.</p>
+                    </div>
+                    <div class="system-tag">
+                        <span></span> Sistema operativo
+                    </div>
+                </div>
+
+                <!-- INDICADORES -->
+                <div class="stats-grid">
+
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span>Vuelos registrados</span>
+                            <div class="stat-icon blue" data-icon="plane" aria-hidden="true"></div>
+                        </div>
+                        <h3 id="total-vuelos">--</h3>
+                        <p>Registros en el sistema</p>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span>Pasajeros</span>
+                            <div class="stat-icon purple" data-icon="users" aria-hidden="true"></div>
+                        </div>
+                        <h3 id="total-pasajeros">--</h3>
+                        <p>Pasajeros registrados</p>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span>Reservaciones</span>
+                            <div class="stat-icon orange" data-icon="calendar" aria-hidden="true"></div>
+                        </div>
+                        <h3 id="total-reservaciones">--</h3>
+                        <p>Reservaciones registradas</p>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span>Equipajes</span>
+                            <div class="stat-icon green" data-icon="luggage" aria-hidden="true"></div>
+                        </div>
+                        <h3 id="total-equipajes">--</h3>
+                        <p>Equipajes registrados</p>
+                    </article>
+
+                </div>
+
+                <!-- ESTADO DEL SISTEMA -->
+                <div class="section-heading">
+                    <div>
+                        <h2>Estado de la plataforma</h2>
+                        <p>Conectividad de los servicios principales.</p>
+                    </div>
+                </div>
+
+                <div class="services-grid">
+                    <article class="service-card">
+                        <div class="service-heading">
+                            <span class="service-dot" id="api-dot"></span>
+                            <strong>API Node.js / Express</strong>
+                        </div>
+                        <span class="service-status" id="api-service-status">Comprobando...</span>
+                        <p>Servidor de aplicaciones</p>
+                    </article>
+
+                    <article class="service-card">
+                        <div class="service-heading">
+                            <span class="service-dot" id="db-dot"></span>
+                            <strong>Base de datos MariaDB</strong>
+                        </div>
+                        <span class="service-status" id="db-service-status">Comprobando...</span>
+                        <p>Servidor principal de datos</p>
+                    </article>
+
+                    <article class="service-card">
+                        <div class="service-heading">
+                            <span class="service-dot" id="external-dot"></span>
+                            <strong>OpenSky Network</strong>
+                        </div>
+                        <span class="service-status" id="external-service-status">Pendiente</span>
+                        <p>Servicio externo de aviación</p>
+                    </article>
+                </div>
+
+                <!-- VUELOS -->
+                <div class="section-heading flights-heading">
+                    <div>
+                        <h2>Vuelos registrados</h2>
+                        <p>Información de vuelos almacenados en AeroManage.</p>
+                    </div>
+                    <a href="#vuelos" class="secondary-button">Ver módulo</a>
+                </div>
+
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>CÓDIGO</th>
+                                <th>AEROPUERTO ORIGEN</th>
+                                <th>DESTINO</th>
+                                <th>SALIDA PROGRAMADA</th>
+                                <th>ESTADO</th>
+                            </tr>
+                        </thead>
+                        <tbody id="flights-table">
+                            <tr>
+                                <td colspan="5" class="loading-cell">
+                                    Cargando información de vuelos...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- AVIACIÓN EXTERNA -->
+                <div class="section-heading external-heading">
+                    <div>
+                        <h2>Conexión con OpenSky Network</h2>
+                        <p>Información de aeronaves detectadas en la región consultada.</p>
+                    </div>
+                    <button class="primary-button" id="refresh-aviation">
+                        <span class="button-icon" data-icon="refresh" aria-hidden="true"></span>
+                        Actualizar datos
+                    </button>
+                </div>
+
+                <div class="aviation-summary">
+                    <div>
+                        <span class="summary-label">Aeronaves detectadas</span>
+                        <strong id="total-aeronaves">--</strong>
+                    </div>
+                    <div>
+                        <span class="summary-label">Fuente de información</span>
+                        <strong>OpenSky Network</strong>
+                    </div>
+                    <div>
+                        <span class="summary-label">Última consulta</span>
+                        <strong id="aviation-updated">Pendiente</strong>
+                    </div>
+                </div>
+
+                <div class="table-container aviation-table">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>IDENTIFICADOR</th>
+                                <th>INDICATIVO</th>
+                                <th>PAÍS</th>
+                                <th>ALTITUD (M)</th>
+                                <th>VELOCIDAD (M/S)</th>
+                                <th>ESTADO</th>
+                            </tr>
+                        </thead>
+                        <tbody id="aviation-table">
+                            <tr>
+                                <td colspan="6" class="loading-cell">
+                                    Consultando OpenSky Network...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <footer class="main-footer">
+                    <span>AeroManage © 2026</span>
+                    <span>Plataforma distribuida de gestión de aerolíneas</span>
+                </footer>
+            </section>
+            
+            <!-- MÓDULO DE GESTIÓN DE VUELOS -->
+            <section id="vuelos" class="dashboard-section" hidden>
+
+                <div class="section-heading">
+                    <div>
+                        <span class="breadcrumb">Sistema / Operaciones</span>
+                        <h2>Gestión de vuelos</h2>
+                        <p>Administración y consulta de vuelos registrados en AeroManage.</p>
+                    </div>
+
+                    <!-- FORMULARIO PARA REGISTRAR VUELOS -->
+                    <div class="form-container" id="flight-form-container" hidden>
+                        <div class="section-heading">
+                            <div>
+                                <h2>Registrar nuevo vuelo</h2>
+                                <p>Completa los datos para incorporar un vuelo a AeroManage.</p>
+                            </div>
+                        </div>
+
+                        <form id="flight-form">
+                            <div class="form-grid">
+
+                                <div class="form-group">
+                                    <label for="codigo_vuelo">Código del vuelo</label>
+                                    <input
+                                        type="text"
+                                        id="codigo_vuelo"
+                                        name="codigo_vuelo"
+                                        placeholder="Ej. AM1002"
+                                        required
+                                    >
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="id_avion">Aeronave</label>
+                                    <select id="id_avion" name="id_avion" required>
+                                        <option value="">Selecciona una aeronave</option>
+                                    </select>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="aeropuerto_origen">Aeropuerto de origen</label>
+                                    <select id="aeropuerto_origen" name="aeropuerto_origen" required>
+                                        <option value="">Selecciona el origen</option>
+                                    </select>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="aeropuerto_destino">Aeropuerto de destino</label>
+                                    <select id="aeropuerto_destino" name="aeropuerto_destino" required>
+                                        <option value="">Selecciona el destino</option>
+                                    </select>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="salida_programada">Salida programada</label>
+                                    <input
+                                        type="datetime-local"
+                                        id="salida_programada"
+                                        name="salida_programada"
+                                        required
+                                    >
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="llegada_programada">Llegada programada</label>
+                                    <input
+                                        type="datetime-local"
+                                        id="llegada_programada"
+                                        name="llegada_programada"
+                                        required
+                                    >
+                                </div>
+
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit" class="primary-button">
+                                    Guardar vuelo
+                                </button>
+
+                                <button type="button" class="secondary-button" id="cancel-flight-form">
+                                    Cancelar
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="section-actions">
+                        <button class="secondary-button" id="refresh-flights">
+                            Actualizar vuelos
+                        </button>
+
+                        <button class="primary-button" id="open-flight-form">
+                            + Registrar vuelo
+                        </button>
+                    </div>
+                </div>
+
+                <div class="stats-grid">
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span>Total de vuelos</span>
+                            <div class="stat-icon blue" data-icon="plane" aria-hidden="true"></div>
+                        </div>
+                        <h3 id="flights-total">--</h3>
+                        <p>Vuelos registrados</p>
+                    </article>
+                </div>
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Listado de vuelos</h2>
+                        <p>Información almacenada en la base de datos principal.</p>
+                    </div>
+                </div>
+
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>CÓDIGO</th>
+                                <th>AERONAVE</th>
+                                <th>ORIGEN</th>
+                                <th>DESTINO</th>
+                                <th>SALIDA</th>
+                                <th>LLEGADA</th>
+                                <th>ESTADO</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="management-flights-table">
+                            <tr>
+                                <td colspan="7" class="loading-cell">
+                                    Cargando vuelos...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            <section id="pasajeros" class="dashboard-section" hidden></section>
+            <section id="reservaciones" class="dashboard-section" hidden></section>
+            <section id="equipajes" class="dashboard-section" hidden></section>
+            <section id="abordajes" class="dashboard-section" hidden></section>
+            <section id="aviacion" class="dashboard-section" hidden></section>
+        </main>
+    </div>
+
+
+    <script src="js/dashboard.js"></script>
+</body>
+</html>

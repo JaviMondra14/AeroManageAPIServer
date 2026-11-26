@@ -1,0 +1,366 @@
+
+const express = require('express');
+const router = express.Router();
+const { pool } = require('../config/database');
+
+const estadosValidos = [
+    'registrado',
+    'documentado',
+    'en_transito',
+    'cargado',
+    'entregado',
+    'incidencia'
+];
+
+function validarEquipaje(datos) {
+    const { id_boleto, codigo_etiqueta, peso_kg, estado } = datos;
+
+    if (
+        !Number.isInteger(Number(id_boleto)) ||
+        Number(id_boleto) <= 0
+    ) {
+        return 'El ID del boleto debe ser un entero positivo';
+    }
+
+    if (
+        typeof codigo_etiqueta !== 'string' ||
+        !codigo_etiqueta.trim()
+    ) {
+        return 'El codigo de etiqueta es obligatorio';
+    }
+
+    if (codigo_etiqueta.trim().length > 30) {
+        return 'El codigo de etiqueta no puede superar 30 caracteres';
+    }
+
+    if (
+        peso_kg === undefined ||
+        peso_kg === null ||
+        peso_kg === '' ||
+        !Number.isFinite(Number(peso_kg)) ||
+        Number(peso_kg) <= 0 ||
+        Number(peso_kg) > 9999.99 ||
+        !/^\d+(\.\d{1,2})?$/.test(String(peso_kg))
+    ) {
+        return 'El peso debe ser mayor que cero y tener maximo dos decimales';
+    }
+
+    if (estado !== undefined && !estadosValidos.includes(estado)) {
+        return 'Estado no valido';
+    }
+
+    return null;
+}
+
+async function verificarBoleto(idBoleto) {
+    const resultado = await pool.query(
+        'SELECT id_boleto FROM boletos WHERE id_boleto = ?',
+        [idBoleto]
+    );
+
+    return resultado.length > 0;
+}
+
+// GET: consultar todos los equipajes
+router.get('/', async (req, res) => {
+    try {
+        const equipajes = await pool.query(`
+            SELECT
+                e.id_equipaje,
+                e.id_boleto,
+                e.codigo_etiqueta,
+                e.peso_kg,
+                e.estado,
+                e.fecha_registro,
+                b.asiento,
+                b.id_vuelo,
+                v.codigo_vuelo,
+                CONCAT(p.nombres, ' ', p.apellidos) AS pasajero
+            FROM equipajes e
+            INNER JOIN boletos b
+                ON e.id_boleto = b.id_boleto
+            INNER JOIN vuelos v
+                ON b.id_vuelo = v.id_vuelo
+            INNER JOIN pasajeros p
+                ON b.id_pasajero = p.id_pasajero
+            ORDER BY e.id_equipaje DESC
+        `);
+
+        res.status(200).json({
+            total: equipajes.length,
+            datos: equipajes
+        });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar los equipajes'
+        });
+    }
+});
+
+// GET: consultar equipaje por ID
+router.get('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const equipajes = await pool.query(`
+            SELECT
+                e.id_equipaje,
+                e.id_boleto,
+                e.codigo_etiqueta,
+                e.peso_kg,
+                e.estado,
+                e.fecha_registro,
+                b.asiento,
+                v.codigo_vuelo,
+                CONCAT(p.nombres, ' ', p.apellidos) AS pasajero
+            FROM equipajes e
+            INNER JOIN boletos b
+                ON e.id_boleto = b.id_boleto
+            INNER JOIN vuelos v
+                ON b.id_vuelo = v.id_vuelo
+            INNER JOIN pasajeros p
+                ON b.id_pasajero = p.id_pasajero
+            WHERE e.id_equipaje = ?
+        `, [id]);
+
+        if (equipajes.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Equipaje no encontrado'
+            });
+        }
+
+        res.status(200).json(equipajes[0]);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar el equipaje'
+        });
+    }
+});
+
+// POST: registrar equipaje
+router.post('/', async (req, res) => {
+    try {
+        const errorValidacion = validarEquipaje(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            id_boleto,
+            codigo_etiqueta,
+            peso_kg,
+            estado
+        } = req.body;
+
+        const boletoExiste = await verificarBoleto(id_boleto);
+
+        if (!boletoExiste) {
+            return res.status(404).json({
+                mensaje: 'El boleto indicado no existe'
+            });
+        }
+
+        const resultado = await pool.query(`
+            INSERT INTO equipajes (
+                id_boleto,
+                codigo_etiqueta,
+                peso_kg,
+                estado
+            )
+            VALUES (?, ?, ?, ?)
+        `, [
+            Number(id_boleto),
+            codigo_etiqueta.trim(),
+            Number(peso_kg).toFixed(2),
+            estado || 'registrado'
+        ]);
+
+        res.status(201).json({
+            mensaje: 'Equipaje registrado correctamente',
+            id_equipaje: Number(resultado.insertId),
+            codigo_etiqueta: codigo_etiqueta.trim()
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El codigo de etiqueta ya se encuentra registrado'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al registrar el equipaje'
+        });
+    }
+});
+
+// PUT: actualizar equipaje
+router.put('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const errorValidacion = validarEquipaje(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const existente = await pool.query(
+            'SELECT id_equipaje FROM equipajes WHERE id_equipaje = ?',
+            [id]
+        );
+
+        if (existente.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Equipaje no encontrado'
+            });
+        }
+
+        const {
+            id_boleto,
+            codigo_etiqueta,
+            peso_kg,
+            estado
+        } = req.body;
+
+        const boletoExiste = await verificarBoleto(id_boleto);
+
+        if (!boletoExiste) {
+            return res.status(404).json({
+                mensaje: 'El boleto indicado no existe'
+            });
+        }
+
+        await pool.query(`
+            UPDATE equipajes
+            SET id_boleto = ?,
+                codigo_etiqueta = ?,
+                peso_kg = ?,
+                estado = ?
+            WHERE id_equipaje = ?
+        `, [
+            Number(id_boleto),
+            codigo_etiqueta.trim(),
+            Number(peso_kg).toFixed(2),
+            estado || 'registrado',
+            id
+        ]);
+
+        res.status(200).json({
+            mensaje: 'Equipaje actualizado correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El codigo de etiqueta ya pertenece a otro equipaje'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al actualizar el equipaje'
+        });
+    }
+});
+
+// PATCH: actualizar estado del equipaje
+router.patch('/:id/estado', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { estado } = req.body;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        if (!estadosValidos.includes(estado)) {
+            return res.status(400).json({
+                mensaje: 'Estado no valido'
+            });
+        }
+
+        const resultado = await pool.query(`
+            UPDATE equipajes
+            SET estado = ?
+            WHERE id_equipaje = ?
+        `, [estado, id]);
+
+        if (Number(resultado.affectedRows) === 0) {
+            return res.status(404).json({
+                mensaje: 'Equipaje no encontrado'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: 'Estado del equipaje actualizado correctamente',
+            estado
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al actualizar el estado del equipaje'
+        });
+    }
+});
+
+// DELETE: eliminar equipaje
+router.delete('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const resultado = await pool.query(
+            'DELETE FROM equipajes WHERE id_equipaje = ?',
+            [id]
+        );
+
+        if (Number(resultado.affectedRows) === 0) {
+            return res.status(404).json({
+                mensaje: 'Equipaje no encontrado'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: 'Equipaje eliminado correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al eliminar el equipaje'
+        });
+    }
+});
+
+module.exports = router;

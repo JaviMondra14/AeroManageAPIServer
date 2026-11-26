@@ -1,0 +1,322 @@
+const express = require('express');
+const router = express.Router();
+const { pool } = require('../config/database');
+
+// Validar fecha de nacimiento YYYY-MM-DD
+function fechaValida(fecha) {
+    if (typeof fecha !== 'string') return false;
+
+    const formato = /^(\d{4})-(\d{2})-(\d{2})$/;
+    const partes = fecha.match(formato);
+
+    if (!partes) return false;
+
+    const anio = Number(partes[1]);
+    const mes = Number(partes[2]);
+    const dia = Number(partes[3]);
+
+    if (anio < 1900 || mes < 1 || mes > 12) return false;
+
+    const diasMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+
+    if (dia < 1 || dia > diasMes) return false;
+
+    const hoy = new Date();
+    const fechaActual = new Date(Date.UTC(
+        hoy.getFullYear(),
+        hoy.getMonth(),
+        hoy.getDate()
+    ));
+
+    const nacimiento = new Date(Date.UTC(anio, mes - 1, dia));
+
+    return nacimiento <= fechaActual;
+}
+
+// Validar datos del pasajero
+function validarPasajero(datos) {
+    const {
+        nombres,
+        apellidos,
+        documento,
+        email,
+        fecha_nacimiento
+    } = datos;
+
+    if (!nombres || !apellidos || !documento) {
+        return 'Nombres, apellidos y documento son obligatorios';
+    }
+
+    if (
+        typeof nombres !== 'string' ||
+        typeof apellidos !== 'string' ||
+        typeof documento !== 'string'
+    ) {
+        return 'Los nombres, apellidos y documento deben ser texto';
+    }
+
+    if (email && (
+        typeof email !== 'string' ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    )) {
+        return 'El correo electronico no tiene un formato valido';
+    }
+
+    if (
+        fecha_nacimiento &&
+        !fechaValida(fecha_nacimiento)
+    ) {
+        return 'La fecha de nacimiento debe tener formato YYYY-MM-DD y ser valida';
+    }
+
+    return null;
+}
+
+// GET: consultar todos los pasajeros
+router.get('/', async (req, res) => {
+    try {
+        const pasajeros = await pool.query(`
+            SELECT
+                id_pasajero,
+                nombres,
+                apellidos,
+                documento,
+                email,
+                telefono,
+                fecha_nacimiento
+            FROM pasajeros
+            ORDER BY apellidos, nombres
+        `);
+
+        res.status(200).json({
+            total: pasajeros.length,
+            datos: pasajeros
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar los pasajeros'
+        });
+    }
+});
+
+// GET: consultar un pasajero por ID
+router.get('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const pasajeros = await pool.query(
+            `SELECT
+                id_pasajero,
+                nombres,
+                apellidos,
+                documento,
+                email,
+                telefono,
+                fecha_nacimiento
+             FROM pasajeros
+             WHERE id_pasajero = ?`,
+            [id]
+        );
+
+        if (pasajeros.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Pasajero no encontrado'
+            });
+        }
+
+        res.status(200).json(pasajeros[0]);
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            mensaje: 'Error al consultar el pasajero'
+        });
+    }
+});
+
+// POST: registrar un pasajero
+router.post('/', async (req, res) => {
+    try {
+        const errorValidacion = validarPasajero(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            nombres,
+            apellidos,
+            documento,
+            email,
+            telefono,
+            fecha_nacimiento
+        } = req.body;
+
+        const resultado = await pool.query(`
+            INSERT INTO pasajeros (
+                nombres,
+                apellidos,
+                documento,
+                email,
+                telefono,
+                fecha_nacimiento
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+        `, [
+            nombres.trim(),
+            apellidos.trim(),
+            documento.trim(),
+            email || null,
+            telefono || null,
+            fecha_nacimiento || null
+        ]);
+
+        res.status(201).json({
+            mensaje: 'Pasajero registrado correctamente',
+            id_pasajero: Number(resultado.insertId)
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El documento ya se encuentra registrado'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al registrar el pasajero'
+        });
+    }
+});
+
+// PUT: actualizar un pasajero
+router.put('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const errorValidacion = validarPasajero(req.body);
+
+        if (errorValidacion) {
+            return res.status(400).json({
+                mensaje: errorValidacion
+            });
+        }
+
+        const {
+            nombres,
+            apellidos,
+            documento,
+            email,
+            telefono,
+            fecha_nacimiento
+        } = req.body;
+
+        const existente = await pool.query(
+            'SELECT id_pasajero FROM pasajeros WHERE id_pasajero = ?',
+            [id]
+        );
+
+        if (existente.length === 0) {
+            return res.status(404).json({
+                mensaje: 'Pasajero no encontrado'
+            });
+        }
+
+        await pool.query(`
+            UPDATE pasajeros SET
+                nombres = ?,
+                apellidos = ?,
+                documento = ?,
+                email = ?,
+                telefono = ?,
+                fecha_nacimiento = ?
+            WHERE id_pasajero = ?
+        `, [
+            nombres.trim(),
+            apellidos.trim(),
+            documento.trim(),
+            email || null,
+            telefono || null,
+            fecha_nacimiento || null,
+            id
+        ]);
+
+        res.status(200).json({
+            mensaje: 'Pasajero actualizado correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                mensaje: 'El documento ya pertenece a otro pasajero'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al actualizar el pasajero'
+        });
+    }
+});
+
+// DELETE: eliminar un pasajero
+router.delete('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                mensaje: 'El ID debe ser numerico'
+            });
+        }
+
+        const resultado = await pool.query(
+            'DELETE FROM pasajeros WHERE id_pasajero = ?',
+            [id]
+        );
+
+        if (Number(resultado.affectedRows) === 0) {
+            return res.status(404).json({
+                mensaje: 'Pasajero no encontrado'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: 'Pasajero eliminado correctamente'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+            return res.status(409).json({
+                mensaje: 'No se puede eliminar: el pasajero tiene reservaciones o boletos asociados'
+            });
+        }
+
+        res.status(500).json({
+            mensaje: 'Error al eliminar el pasajero'
+        });
+    }
+});
+
+module.exports = router;
